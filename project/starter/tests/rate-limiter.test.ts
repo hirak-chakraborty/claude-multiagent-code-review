@@ -133,7 +133,8 @@ describe('RateLimiter', () => {
     expect(limiter.getStatus().activeRequests).toBe(0);
   });
 
-  it('blocks new requests when the per-minute request limit is reached', async () => {
+  it('waits until the per-minute request limit becomes available', async () => {
+    vi.useFakeTimers();
     const limiter = new RateLimiter({
       maxRequestsPerMinute: 1,
       maxTokensPerMinute: 50000,
@@ -143,8 +144,44 @@ describe('RateLimiter', () => {
     await limiter.acquire(1000);
     limiter.release();
 
-    expect(limiter.canProceed(1000)).toBe(false);
-    expect(limiter.getStatus().requestsInWindow).toBe(1);
-    expect(limiter.getStatus().availableRequests).toBe(0);
+    let completed = false;
+    const waiting = limiter.acquire(1000).then(() => {
+      completed = true;
+    });
+
+    await Promise.resolve();
+    expect(completed).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(61000);
+    await waiting;
+
+    expect(completed).toBe(true);
+    limiter.release();
+  });
+
+  it('waits until the per-minute token limit becomes available', async () => {
+    vi.useFakeTimers();
+    const limiter = new RateLimiter({
+      maxRequestsPerMinute: 5,
+      maxTokensPerMinute: 1000,
+      maxConcurrent: 2
+    });
+
+    await limiter.acquire(1000);
+    limiter.release();
+
+    let completed = false;
+    const waiting = limiter.acquire(500).then(() => {
+      completed = true;
+    });
+
+    await Promise.resolve();
+    expect(completed).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(61000);
+    await waiting;
+
+    expect(completed).toBe(true);
+    limiter.release();
   });
 });

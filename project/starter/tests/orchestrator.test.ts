@@ -1,12 +1,21 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockQuery } = vi.hoisted(() => ({
-  mockQuery: vi.fn()
+const { mockQuery, mockAcquire, mockRelease } = vi.hoisted(() => ({
+  mockQuery: vi.fn(),
+  mockAcquire: vi.fn(),
+  mockRelease: vi.fn()
 }));
 
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   query: mockQuery
+}));
+
+vi.mock('../src/utils/rate-limiter', () => ({
+  globalRateLimiter: {
+    acquire: mockAcquire,
+    release: mockRelease
+  }
 }));
 
 import { CodeReviewOrchestrator } from '../src/orchestrator';
@@ -87,6 +96,8 @@ async function* missingOutputResponse() {
 describe('CodeReviewOrchestrator', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+
+    mockAcquire.mockResolvedValue(undefined);
 
     // Return a fresh async generator for every SDK invocation.
     mockQuery.mockImplementation(() => successfulResponse());
@@ -187,6 +198,36 @@ describe('CodeReviewOrchestrator', () => {
 
       expect(options.mcpServers).toHaveProperty('github');
       expect(options.mcpServers).toHaveProperty('eslint');
+    });
+  });
+
+  describe('Rate limiter integration', () => {
+    it('should acquire and release the rate limiter after a successful review', async () => {
+      const orchestrator = new CodeReviewOrchestrator();
+
+      await orchestrator.reviewPullRequest('owner', 'repo', 1);
+
+      expect(mockAcquire).toHaveBeenCalledWith(10000);
+      expect(mockRelease).toHaveBeenCalledTimes(1);
+    });
+
+    it('should release the rate limiter when review output is invalid', async () => {
+      mockQuery.mockImplementation(() => (async function* () {
+        yield {
+          type: 'result',
+          subtype: 'success',
+          structured_output: { invalid: true }
+        };
+      })());
+
+      const orchestrator = new CodeReviewOrchestrator();
+
+      await expect(
+        orchestrator.reviewPullRequest('owner', 'repo', 1)
+      ).rejects.toThrow();
+
+      expect(mockAcquire).toHaveBeenCalledWith(10000);
+      expect(mockRelease).toHaveBeenCalledTimes(1);
     });
   });
 

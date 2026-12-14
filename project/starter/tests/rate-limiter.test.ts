@@ -1,5 +1,5 @@
 
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RateLimiter, withRateLimit } from '../src/utils/rate-limiter';
 
 describe('RateLimiter', () => {
@@ -10,8 +10,8 @@ describe('RateLimiter', () => {
 
   it('allows requests within configured limits', async () => {
     const limiter = new RateLimiter({
-      maxRequestsPerMinute: 3,
-      maxTokensPerMinute: 5000,
+      maxRequestsPerMinute: 5,
+      maxTokensPerMinute: 50000,
       maxConcurrent: 2
     });
 
@@ -25,12 +25,12 @@ describe('RateLimiter', () => {
 
   it('rejects a request larger than the token limit', async () => {
     const limiter = new RateLimiter({
-      maxRequestsPerMinute: 3,
-      maxTokensPerMinute: 1000,
+      maxRequestsPerMinute: 5,
+      maxTokensPerMinute: 10000,
       maxConcurrent: 2
     });
 
-    await expect(limiter.acquire(1500)).rejects.toThrow(
+    await expect(limiter.acquire(15000)).rejects.toThrow(
       'Estimated tokens exceed the per-minute token limit.'
     );
   });
@@ -38,7 +38,7 @@ describe('RateLimiter', () => {
   it('tracks concurrent requests', async () => {
     const limiter = new RateLimiter({
       maxRequestsPerMinute: 5,
-      maxTokensPerMinute: 5000,
+      maxTokensPerMinute: 50000,
       maxConcurrent: 2
     });
 
@@ -55,16 +55,18 @@ describe('RateLimiter', () => {
 
   it('removes records outside the 60-second window', async () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-12-13T10:00:00Z'));
+    vi.setSystemTime(new Date('2026-12-14T10:00:00.000Z'));
 
     const limiter = new RateLimiter({
-      maxRequestsPerMinute: 3,
-      maxTokensPerMinute: 5000,
+      maxRequestsPerMinute: 5,
+      maxTokensPerMinute: 50000,
       maxConcurrent: 2
     });
 
     await limiter.acquire(1000);
     limiter.release();
+
+    expect(limiter.getStatus().requestsInWindow).toBe(1);
 
     vi.advanceTimersByTime(61000);
 
@@ -96,5 +98,53 @@ describe('RateLimiter', () => {
     expect(result).toBe('review completed');
     expect(limiter.getStatus().activeRequests).toBe(0);
     expect(limiter.getStatus().requestsInWindow).toBe(1);
+  });
+
+  it('waits when the concurrent request limit is reached', async () => {
+    const limiter = new RateLimiter({
+      maxRequestsPerMinute: 10,
+      maxTokensPerMinute: 50000,
+      maxConcurrent: 1
+    });
+
+    await limiter.acquire(1000);
+
+    expect(limiter.getStatus().activeRequests).toBe(1);
+
+    let secondRequestCompleted = false;
+
+    const secondRequest = limiter.acquire(1000).then(() => {
+      secondRequestCompleted = true;
+    });
+
+    await Promise.resolve();
+
+    expect(secondRequestCompleted).toBe(false);
+    expect(limiter.getStatus().activeRequests).toBe(1);
+
+    limiter.release();
+    await secondRequest;
+
+    expect(secondRequestCompleted).toBe(true);
+    expect(limiter.getStatus().activeRequests).toBe(1);
+
+    limiter.release();
+
+    expect(limiter.getStatus().activeRequests).toBe(0);
+  });
+
+  it('blocks new requests when the per-minute request limit is reached', async () => {
+    const limiter = new RateLimiter({
+      maxRequestsPerMinute: 1,
+      maxTokensPerMinute: 50000,
+      maxConcurrent: 2
+    });
+
+    await limiter.acquire(1000);
+    limiter.release();
+
+    expect(limiter.canProceed(1000)).toBe(false);
+    expect(limiter.getStatus().requestsInWindow).toBe(1);
+    expect(limiter.getStatus().availableRequests).toBe(0);
   });
 });

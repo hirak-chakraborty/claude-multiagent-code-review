@@ -6,5 +6,5 @@ export const refactoringSuggester: AgentDefinition = {
     'Identifies code refactoring opportunities, design improvements, duplication, and maintainability issues.',
   prompt: REFACTORING_SUGGESTER_PROMPT,
   tools: ['Read', 'Grep', 'Glob', 'Skill'],
-  model: 'sonnet'
+  model: 'inherit'
 };

@@ -6,5 +6,5 @@ export const codeQualityAnalyzer: AgentDefinition = {
     'Analyzes source code for security vulnerabilities, performance issues, maintainability, bugs, and coding best practices.',
   prompt: CODE_QUALITY_ANALYZER_PROMPT,
   tools: ['Read', 'Grep', 'Glob', 'Skill'],
-  model: 'sonnet'
+  model: 'inherit'
 };

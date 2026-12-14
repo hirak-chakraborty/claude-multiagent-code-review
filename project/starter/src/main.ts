@@ -34,7 +34,12 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-
+  // Validate GitHub token
+  if (!process.env.GITHUB_TOKEN) {
+    console.error('Error: GITHUB_TOKEN is required.');
+    process.exitCode = 1;
+    return;
+  }
   // Validate model configuration
   const model = process.env.ANTHROPIC_MODEL;
   if (!model) {

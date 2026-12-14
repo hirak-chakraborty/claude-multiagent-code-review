@@ -6,5 +6,5 @@ export const testCoverageAnalyzer: AgentDefinition = {
     'Analyzes test coverage, identifies untested code paths, and recommends prioritized test cases.',
   prompt: TEST_COVERAGE_ANALYZER_PROMPT,
   tools: ['Read', 'Grep', 'Glob', 'Skill'],
-  model: 'sonnet'
+  model: 'inherit'
 };

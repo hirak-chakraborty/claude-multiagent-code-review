@@ -1,0 +1,298 @@
+{
+  "pullRequest": {
+    "owner": "udacity",
+    "repo": "cd14715-simple-todo-app",
+    "number": 2
+  },
+  "fileReviews": [
+    {
+      "file": "src/todo.ts",
+      "codeQuality": {
+        "file": "src/todo.ts",
+        "issues": [
+          {
+            "line": 121,
+            "severity": "critical",
+            "category": "security",
+            "description": "searchTodos interpolates the raw keyword into SQL via a template literal (title and description LIKE '%${keyword}%') and calls db.query with no params. A keyword containing a single quote can alter the query.",
+            "suggestion": "Bind the value: db.query('SELECT * FROM todos WHERE title LIKE $1 OR description LIKE $1', [`%${keyword}%`]). Escape LIKE wildcards as well (see refactorings)."
+          },
+          {
+            "line": 132,
+            "severity": "critical",
+            "category": "security",
+            "description": "searchTodosByStatus concatenates the unvalidated string parameter into SQL: 'SELECT * FROM todos WHERE completed = ' + completed. Inputs such as '1 OR 1=1' change query semantics.",
+            "suggestion": "Change the parameter to boolean and bind it: db.query('SELECT * FROM todos WHERE completed = $1', [completed])."
+          },
+          {
+            "line": 143,
+            "severity": "critical",
+            "category": "security",
+            "description": "getTodosByUser interpolates userId inside quotes in a template literal with no params, enabling injection and cross-user data exposure.",
+            "suggestion": "db.query('SELECT t.* FROM todos t JOIN user_todos ut ON t.id = ut.todo_id WHERE ut.user_id = $1', [userId]), and validate the ID format before querying."
+          },
+          {
+            "line": 130,
+            "severity": "medium",
+            "category": "bug-risk",
+            "description": "searchTodosByStatus types completed as string, while Todo.completed is boolean. Values such as 'yes' or '' are accepted by the type system and fail or match nothing at runtime.",
+            "suggestion": "Type the parameter as boolean, or parse 'true'/'false' at the boundary and reject other values."
+          },
+          {
+            "line": 119,
+            "severity": "medium",
+            "category": "bug-risk",
+            "description": "searchTodos does not validate keyword. An empty string produces '%%', which matches all rows. There is no length limit. Wildcards % and _ in user input are not escaped, so the search is not literal.",
+            "suggestion": "Trim the keyword, handle empty input explicitly, enforce a maximum length, and escape %, _ and backslash."
+          },
+          {
+            "line": 3,
+            "severity": "medium",
+            "category": "best-practice",
+            "description": "The file header claims a 'Clean, secure implementation', while the new functions carry comments that mark them as known SQL injection vulnerabilities. The new functions also skip validateTodoInput and the parameterized-query convention used by the rest of the file.",
+            "suggestion": "Do not merge with these implementations. Rewrite the three functions with bound parameters and validation, remove the vulnerability comments, and correct the header."
+          },
+          {
+            "line": 119,
+            "severity": "low",
+            "category": "maintainability",
+            "description": "The three new functions repeat the same raw query-building pattern, and searchTodos repeats the keyword in two LIKE clauses.",
+            "suggestion": "Use one parameter placeholder per value, or extract a shared query helper."
+          },
+          {
+            "line": 119,
+            "severity": "low",
+            "category": "best-practice",
+            "description": "The new functions have no explicit return type annotations for their db.query results. The result type is implicit.",
+            "suggestion": "Keep the Promise<Todo[]> annotations and make the cast explicit in one place."
+          }
+        ],
+        "overallScore": 22,
+        "summary": "The three new search functions in src/todo.ts introduce SQL injection vulnerabilities (lines 121, 132, 143), which the code itself flags. They contradict the file's parameterized-query convention (for example getTodoById at $1). They also lack input validation and use a string type for a boolean field. The PR should not be merged until all three are parameterized and validated. Score is based on the diff and the full file content, which the subagent could not read directly."
+      },
+      "testCoverage": {
+        "file": "src/todo.ts",
+        "hasTests": true,
+        "testFiles": [
+          "src/todo.test.ts"
+        ],
+        "untestedPaths": [
+          {
+            "type": "function",
+            "location": "searchTodos(keyword: string) (src/todo.ts ~L119)",
+            "priority": "critical",
+            "reasoning": "New exported function passing user input to db.query with no tests.",
+            "suggestedTest": "searchTodos passes keyword as a bound parameter: mock db.query, call searchTodos('milk'), assert the SQL has a placeholder, does not contain 'milk', and params are ['%milk%']."
+          },
+          {
+            "type": "edge-case",
+            "location": "searchTodos(keyword: string)",
+            "priority": "critical",
+            "reasoning": "Injection regression: the payload must stay in params and never in SQL text.",
+            "suggestedTest": "searchTodos treats \"' OR '1'='1\" as literal text: assert the payload appears only in params and the SQL has no injected OR clause."
+          },
+          {
+            "type": "edge-case",
+            "location": "searchTodos(keyword: string)",
+            "priority": "high",
+            "reasoning": "Empty keyword may match every row ('%%') or return nothing; intended behavior is not specified.",
+            "suggestedTest": "searchTodos('') returns the documented result (either no filter or an empty array), with an assertion on the db call."
+          },
+          {
+            "type": "edge-case",
+            "location": "searchTodos(keyword: string)",
+            "priority": "high",
+            "reasoning": "Quotes and LIKE wildcards (% and _) can change matching even when parameterized.",
+            "suggestedTest": "searchTodos(\"O'Brien 100%_\") keeps the exact input in params and uses a placeholder in SQL."
+          },
+          {
+            "type": "function",
+            "location": "searchTodosByStatus(completed: string) (src/todo.ts ~L130)",
+            "priority": "high",
+            "reasoning": "Untested. The string-typed status must be converted to or validated as a boolean.",
+            "suggestedTest": "searchTodosByStatus(true) and (false) pass boolean params to db.query."
+          },
+          {
+            "type": "edge-case",
+            "location": "searchTodosByStatus(completed: string)",
+            "priority": "high",
+            "reasoning": "Invalid status values ('maybe', injection payloads) must be rejected or bound, never inlined.",
+            "suggestedTest": "searchTodosByStatus('maybe') throws a validation error without calling db.query."
+          },
+          {
+            "type": "function",
+            "location": "getTodosByUser(userId: string) (src/todo.ts ~L141)",
+            "priority": "high",
+            "reasoning": "Per-user data access is untested. A wrong filter could expose other users' todos.",
+            "suggestedTest": "getTodosByUser('user-1') calls db.query with a WHERE ut.user_id = $1 clause and params ['user-1']."
+          },
+          {
+            "type": "branch",
+            "location": "getTodosByUser(userId: string)",
+            "priority": "medium",
+            "reasoning": "A user with no todos should resolve to an empty array.",
+            "suggestedTest": "With db.query returning [], getTodosByUser resolves to an array of length 0."
+          },
+          {
+            "type": "edge-case",
+            "location": "getTodosByUser(userId: string)",
+            "priority": "medium",
+            "reasoning": "Injection payload in userId must be bound as a parameter.",
+            "suggestedTest": "getTodosByUser(\"' OR '1'='1\") keeps the payload only in params."
+          },
+          {
+            "type": "branch",
+            "location": "searchTodos / searchTodosByStatus / getTodosByUser",
+            "priority": "medium",
+            "reasoning": "Database errors should propagate to callers.",
+            "suggestedTest": "With db.query rejecting, each search function rejects with the same error."
+          },
+          {
+            "type": "function",
+            "location": "createTodo (pre-existing, src/todo.ts)",
+            "priority": "low",
+            "reasoning": "createTodo is imported by src/todo.test.ts but has no test block. This gap predates the PR.",
+            "suggestedTest": "createTodo returns a Todo with the given fields and completed === false."
+          }
+        ],
+        "coverageEstimate": 18,
+        "summary": "src/todo.test.ts covers validateTodoInput (4 cases) and sanitizeInput (2 cases). That is 2 of 11 functions in src/todo.ts, an estimate of 18 by function count (not a measured line or branch coverage). createTodo is imported but untested. The three new search functions have zero tests. Tests are not run: the sandbox could not read the repository, and no coverage tool was run. Mock database (src/database.ts) returns [] for every query, so tests must mock db.query to assert SQL and params."
+      },
+      "refactorings": {
+        "file": "src/todo.ts",
+        "suggestions": [
+          {
+            "type": "pattern-improvement",
+            "location": "searchTodos, searchTodosByStatus, getTodosByUser (src/todo.ts ~L119-L146)",
+            "impact": "high",
+            "description": "Convert all three functions to parameterized queries, matching getTodoById, updateTodoStatus and deleteTodo.",
+            "before": "const query = `SELECT * FROM todos WHERE title LIKE '%${keyword}%' OR description LIKE '%${keyword}%'`;\nconst rows = await db.query(query);",
+            "after": "const rows = await db.query(\n  'SELECT * FROM todos WHERE title LIKE $1 OR description LIKE $1 ORDER BY created_at DESC',\n  [`%${keyword}%`]\n);",
+            "benefits": "Removes the injection vector and matches the file's existing convention."
+          },
+          {
+            "type": "simplify",
+            "location": "searchTodosByStatus(completed: string) (src/todo.ts ~L130)",
+            "impact": "medium",
+            "description": "Accept a boolean that matches Todo.completed and bind it as a parameter.",
+            "before": "async function searchTodosByStatus(completed: string): Promise<Todo[]> {\n  const sql = \"SELECT * FROM todos WHERE completed = \" + completed;",
+            "after": "async function searchTodosByStatus(completed: boolean): Promise<Todo[]> {\n  const rows = await db.query('SELECT * FROM todos WHERE completed = $1 ORDER BY created_at DESC', [completed]);",
+            "benefits": "Fixes the type mismatch and removes the concatenation injection path."
+          },
+          {
+            "type": "extract-function",
+            "location": "searchTodos, searchTodosByStatus, getTodosByUser (return statements)",
+            "impact": "medium",
+            "description": "The three functions repeat the build, query, and cast sequence. Extract a helper that takes SQL and params and returns Todo[], so the any[] cast lives in one place.",
+            "before": "const rows = await db.query(query);\nreturn rows as Todo[];",
+            "after": "async function queryTodos(sql: string, params: unknown[] = []): Promise<Todo[]> {\n  return (await db.query(sql, params)) as Todo[];\n}",
+            "benefits": "Less duplication and a single place for the cast."
+          },
+          {
+            "type": "simplify",
+            "location": "searchTodos(keyword: string) (src/todo.ts ~L119)",
+            "impact": "medium",
+            "description": "Escape LIKE wildcards (%, _ and backslash) and add an ESCAPE clause, so user input is matched literally. Check the SQL dialect first: ESCAPE syntax differs between engines.",
+            "before": "const pattern = `%${keyword}%`;",
+            "after": "const escaped = keyword.replace(/[\\\\%_]/g, (c) => '\\\\' + c);\nconst pattern = `%${escaped}%`;\n// SQL: ... LIKE $1 ESCAPE '\\\\'",
+            "benefits": "Search matches what the user typed rather than wildcard expansions."
+          },
+          {
+            "type": "pattern-improvement",
+            "location": "searchTodos, searchTodosByStatus, getTodosByUser (ordering)",
+            "impact": "low",
+            "description": "getAllTodos orders by created_at DESC. The new functions do not, so their result order is unspecified. Add the same ORDER BY, ideally through the shared helper.",
+            "before": "SELECT * FROM todos WHERE completed = $1",
+            "after": "SELECT * FROM todos WHERE completed = $1 ORDER BY created_at DESC",
+            "benefits": "Consistent ordering across list and search views."
+          },
+          {
+            "type": "pattern-improvement",
+            "location": "searchTodos / searchTodosByStatus / getTodosByUser (overall design)",
+            "impact": "low",
+            "description": "Consider one search function with optional filters, for example searchTodos({ keyword?, completed?, userId? }), which builds WHERE clauses with $n placeholders. Only worth doing if filters will be combined. Keep three functions otherwise.",
+            "before": "searchTodos(keyword); searchTodosByStatus(completed); getTodosByUser(userId);",
+            "after": "searchTodos({ keyword?: string; completed?: boolean; userId?: string }): Promise<Todo[]>",
+            "benefits": "One entry point with one place for ordering and parameter handling. The cost is more complex dynamic SQL."
+          }
+        ],
+        "summary": "Six refactorings. The parameterization fix (first item) is the critical change and overlaps with the security findings. The boolean status type, shared helper, LIKE escaping, consistent ordering and optional merged API are follow-up improvements. These are evidence-based on the diff and file context. Line references were corrected by the orchestrator from the full file."
+      }
+    }
+  ],
+  "summary": {
+    "totalFiles": 1,
+    "overallScore": 20,
+    "criticalIssues": 3,
+    "highPriorityTests": 7,
+    "refactoringOpportunities": 6
+  },
+  "recommendations": [
+    {
+      "priority": "critical",
+      "category": "security",
+      "description": "Do not merge. Convert searchTodos, searchTodosByStatus and getTodosByUser to parameterized queries ($1 with a params array), matching getTodoById, updateTodoStatus and deleteTodo. Remove the vulnerability comments.",
+      "files": [
+        "src/todo.ts"
+      ]
+    },
+    {
+      "priority": "high",
+      "category": "bug-risk",
+      "description": "Change searchTodosByStatus to accept boolean (matching Todo.completed), or parse and validate 'true'/'false' at the boundary and reject other values.",
+      "files": [
+        "src/todo.ts"
+      ]
+    },
+    {
+      "priority": "high",
+      "category": "testing",
+      "description": "Add tests for all three search functions. Include injection-regression tests (payload in params, not SQL text), with db.query mocked since MockDatabase always returns []. Also cover empty keyword, wildcard characters, and empty results.",
+      "files": [
+        "src/todo.test.ts",
+        "src/todo.ts"
+      ]
+    },
+    {
+      "priority": "medium",
+      "category": "bug-risk",
+      "description": "Validate search inputs: trim and handle an empty keyword explicitly, enforce a maximum keyword length, and escape LIKE wildcards with an ESCAPE clause (check the SQL dialect first).",
+      "files": [
+        "src/todo.ts"
+      ]
+    },
+    {
+      "priority": "medium",
+      "category": "best-practice",
+      "description": "Correct the misleading 'Clean, secure implementation' header claim and remove the vulnerability comments once the code is fixed.",
+      "files": [
+        "src/todo.ts"
+      ]
+    },
+    {
+      "priority": "low",
+      "category": "maintainability",
+      "description": "Extract a shared query helper for the repeated build, query and cast sequence. Add ORDER BY created_at DESC to match getAllTodos. Consider a single filtered search API only if filters will be combined.",
+      "files": [
+        "src/todo.ts"
+      ]
+    },
+    {
+      "priority": "low",
+      "category": "testing",
+      "description": "Add tests for the pre-existing createTodo gap. The test file already imports it without a describe block.",
+      "files": [
+        "src/todo.test.ts"
+      ]
+    }
+  ],
+  "metadata": {
+    "analyzedAt": "2026-12-13T11:04:10.970Z",
+    "duration": 96752,
+    "agentVersions": {
+      "code-quality-analyzer": "unknown",
+      "test-coverage-analyzer": "unknown",
+      "refactoring-suggester": "unknown"
+    }
+  }
+}

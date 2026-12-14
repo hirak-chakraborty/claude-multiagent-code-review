@@ -1,5 +1,7 @@
+import { withRetry, withTimeout } from './utils/error-handler';
 import { buildSdkEnv } from './utils/sdk-env';
 import { query, type AgentDefinition } from '@anthropic-ai/claude-agent-sdk';
+import { globalRateLimiter } from './utils/rate-limiter';
 import {
   CodeQualityResultSchema,
   TestCoverageResultSchema,
@@ -116,43 +118,69 @@ IMPORTANT RULES:
 Return the complete result using the supplied structured JSON schema.
 `;
 
-    let finalResult: unknown;
+    
+const executeReview = async (): Promise<unknown> => {
+  let finalResult: unknown;
 
-    for await (const message of query({
-      prompt: generateMessages(orchestratorPrompt),
-      options: {
-        cwd: this.cwd,
-        model: this.model,
-        maxTurns: this.maxTurns,
-        allowedTools: [
-          'Task',
-          'mcp__github__get_pull_request',
-          'mcp__github__get_pull_request_files',
-          'mcp__github__get_file_contents',
-        ],
-        agents: subagents,
-        mcpServers: mcpServersConfig,
-        env: buildSdkEnv(),
-        outputFormat: {
-          type: 'json_schema',
-          schema: ReviewReportJSONSchema
+  for await (const message of query({
+    prompt: generateMessages(orchestratorPrompt),
+    options: {
+      cwd: this.cwd,
+      model: this.model,
+      maxTurns: this.maxTurns,
+      allowedTools: [
+        'Task',
+        'mcp__github__get_pull_request',
+        'mcp__github__get_pull_request_files',
+        'mcp__github__get_file_contents',
+      ],
+      agents: subagents,
+      mcpServers: mcpServersConfig,
+      env: buildSdkEnv(),
+      outputFormat: {
+        type: 'json_schema',
+        schema: ReviewReportJSONSchema
+      }
+    }
+  })) {
+    if (
+      message.type === 'result' &&
+      message.subtype === 'success' &&
+      message.structured_output
+    ) {
+      finalResult = message.structured_output;
+    } else if (message.type === 'result' && message.subtype !== 'success') {
+      throw new Error(`PR review failed: ${message.subtype}`);
+    }
+  }
+
+  if (!finalResult) {
+    throw new Error('The orchestrator did not produce a structured report.');
+  }
+
+  return finalResult;
+};
+
+const finalResult = await globalRateLimiter.acquire(10000)
+  .then(async () => {
+    try {
+      return await withRetry(
+        () =>
+          withTimeout(
+            executeReview,
+            300000,
+            'Pull request review timed out'
+          ),
+        {
+          maxRetries: 2,
+          baseDelay: 1000
         }
-      }
-    })) {
-      if (
-        message.type === 'result' &&
-        message.subtype === 'success' &&
-        message.structured_output
-      ) {
-        finalResult = message.structured_output;
-      } else if (message.type === 'result' && message.subtype !== 'success') {
-        throw new Error(`PR review failed: ${message.subtype}`);
-      }
+      );
+    } finally {
+      globalRateLimiter.release();
     }
+  });
 
-    if (!finalResult) {
-      throw new Error('The orchestrator did not produce a structured report.');
-    }
 
     const parsed = ReviewReportSchema.parse(finalResult);
 
